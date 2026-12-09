@@ -2,6 +2,7 @@
 // Vibe Learning：在本机打开学习页。一个只给这台电脑用的小服务。
 // 用法：
 //   node serve.mjs [项目]     服务没在跑就先在后台启动，再用浏览器打开首页（写了项目就打开那个项目）
+//   node serve.mjs new <一句话>  开一个新项目，在浏览器里打开它，页面自己开始回答这句话
 //   node serve.mjs stop       关掉服务
 //   node serve.mjs run        在前台运行（看日志、调试用）
 // 每个学习项目在数据目录下的 <项目>/ 里：topic.json 是项目本身，data/qa/ 是问答（一问一个 JSON 文件），
@@ -14,9 +15,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline';
-import { spawn, execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
+import { findClaude, openUrl } from './platform.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 const ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(os.homedir(), '.vibe-learning');
@@ -30,7 +32,7 @@ const APP = 'vibe-learning';
 // 旧版本的服务也认，好把它换掉
 const OLD_APPS = ['visual-learning'];
 // 服务自己的代码改过，打开时就重启服务
-const CODE = String(Math.max(...['serve.mjs', 'render.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
+const CODE = String(Math.max(...['serve.mjs', 'render.mjs', 'platform.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
 
 const COLS = ['qa'];
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -43,6 +45,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cmd = process.argv[2] ?? '';
 if (cmd === 'run') serve();
 else if (cmd === 'stop') await stop();
+else if (cmd === 'new') await openNew(process.argv.slice(3).join(' '));
 else await open(cmd);
 
 // ---------- 命令 ----------
@@ -61,6 +64,33 @@ async function open(slug) {
     console.error(`没有这个学习项目：${path.join(ROOT, slug)}`);
     process.exit(1);
   }
+  await ensureServer();
+  const url = BASE + '/' + (slug ? slug + '/' : '');
+  openUrl(url);
+  console.log(`Vibe Learning：${url}`);
+}
+
+// 开新项目：和首页上写一句话一样
+async function openNew(q) {
+  q = q.trim();
+  if (!q) {
+    console.error('用法：node serve.mjs new <想学的一句话>');
+    process.exit(1);
+  }
+  await ensureServer();
+  const r = await fetch(BASE + '/api/new', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE }, body: JSON.stringify({ q }) });
+  const { slug } = await r.json();
+  if (!slug) {
+    console.error('没能开新项目。');
+    process.exit(1);
+  }
+  const url = `${BASE}/${slug}/?ask=${encodeURIComponent(q)}`;
+  openUrl(url);
+  console.log(`Vibe Learning：${url}`);
+}
+
+// 服务没在跑就在后台启动；代码改过就重启
+async function ensureServer() {
   let st = await status();
   if (st === 'other') {
     console.error(`端口 ${PORT} 被别的程序占用了。可以用环境变量 VIBE_LEARNING_PORT 换一个端口。`);
@@ -73,7 +103,7 @@ async function open(slug) {
   if (!st) {
     fs.mkdirSync(ROOT, { recursive: true });
     const log = fs.openSync(LOG_FILE, 'a');
-    spawn(process.execPath, [SELF, 'run'], { detached: true, stdio: ['ignore', log, log] }).unref();
+    spawn(process.execPath, [SELF, 'run'], { detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
     for (let i = 0; i < 50 && !st; i++) {
       await sleep(100);
       st = await status();
@@ -83,9 +113,6 @@ async function open(slug) {
       process.exit(1);
     }
   }
-  const url = BASE + '/' + (slug ? slug + '/' : '');
-  execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
-  console.log(`Vibe Learning：${url}`);
 }
 
 async function stop(quiet) {
@@ -487,7 +514,7 @@ function sourceDirs(cwd) {
   const topic = readJson(path.join(cwd, 'topic.json'));
   const out = new Set();
   for (const s of Array.isArray(topic?.sources) ? topic.sources : []) {
-    const p = typeof s?.path === 'string' ? s.path.replace(/^~(?=\/|$)/, os.homedir()) : '';
+    const p = typeof s?.path === 'string' ? s.path.replace(/^~(?=[\\/]|$)/, os.homedir()) : '';
     if (!p || !path.isAbsolute(p)) continue;
     try { out.add(fs.statSync(p).isDirectory() ? p : path.dirname(p)); } catch { /* 不在了 */ }
   }
@@ -511,12 +538,14 @@ function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {
   const t = CLAUDE_TOOLS[tools];
   const wide = t && settings().readAnywhere === true;
   const access = !t ? [] : ['--allowedTools', wide ? READ_ANYWHERE + ',' + t[1] : t[1], ...sourceDirs(cwd).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'];
-  const child = spawn('claude', [
+  const bin = findClaude();
+  if (!bin) return { done: Promise.resolve({ error: 'no_cli', message: '找不到 claude 命令', text: '' }), kill: () => {} };
+  const child = spawn(bin, [
     '-p', '--safe-mode', '--tools', t ? t[0] : '', ...access,
     '--strict-mcp-config', '--no-session-persistence',
     '--model', CLAUDE_MODEL, '--effort', CLAUDE_EFFORT, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
     '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
-  ], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  ], { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   let text = '';
   let stderr = '';
   let settle;
@@ -554,7 +583,7 @@ function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {
 
 function toolStatus(name, input) {
   const i = input ?? {};
-  const base = (f) => String(f ?? '').split('/').filter(Boolean).pop() ?? '';
+  const base = (f) => String(f ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '';
   const cut = (v) => { const t = String(v ?? ''); return t.length > 40 ? t.slice(0, 40) + '…' : t; };
   if (name === 'Read') return '在读 ' + base(i.file_path);
   if (name === 'Grep') return '在搜「' + cut(i.pattern) + '」';

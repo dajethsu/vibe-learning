@@ -11,23 +11,25 @@ description: 打开 Vibe Learning：一个在本机网页里学东西的小程�
 
 ## 打开
 
+Mac 上运行 `open -a "Vibe Learning"`（应用每次打开会读到登录 shell 里的代理设置）。Windows 和 Linux 上运行：
+
 ```
-open -a "Vibe Learning"
+node "$VL/serve.mjs"
 ```
 
-它会在后台开好本机服务（`http://127.0.0.1:4178`），再在浏览器里打开首页。找不到这个应用，运行 `node "$VL/setup.mjs"` 重新做图标、打开首页（没有 `node` 命令，就用 `~/.vibe-learning/_node/bin/node`）。
+它会在后台开好本机服务（`http://127.0.0.1:4178`），再在浏览器里打开首页。Mac 上找不到这个应用，运行 `node "$VL/setup.mjs"` 重新做图标、打开首页。没有 `node` 命令，就用数据目录里自带的那份：Mac 和 Linux 是 `~/.vibe-learning/_node/bin/node`，Windows 是 `~/.vibe-learning/_node/node.exe`。
 
 打开以后，用一两句话告诉他首页在浏览器里开好了。他是第一次用、或者问怎么用，照下面「怎么用」讲给他。
 
 ## 我想学 X
 
-先照「打开」把服务开起来，等 `curl -s --noproxy '*' http://127.0.0.1:4178/__vl` 有回应，再替他开一个项目（`<他的原话>` 照原样放进 JSON）：
+替他开一个项目（`<他的原话>` 照原样放进引号里，引号要转义）：
 
 ```
-curl -s --noproxy '*' -X POST -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:4178' -d '{"q":"<他的原话>"}' http://127.0.0.1:4178/api/new
+node "$VL/serve.mjs" new "<他的原话>"
 ```
 
-拿到 `slug` 后运行 `open "http://127.0.0.1:4178/<slug>/?ask=<他的原话，URL 编码>"`，页面会自己开始回答这句话。告诉他回答在浏览器里。
+服务没开会先开起来，再在浏览器里打开新项目，页面会自己开始回答这句话。告诉他回答在浏览器里。
 
 ## 怎么用（讲给他听）
 
@@ -38,8 +40,16 @@ curl -s --noproxy '*' -X POST -H 'Content-Type: application/json' -H 'Origin: ht
 
 ## 更新
 
+Mac 和 Linux：
+
 ```
 bash "$VL/install.sh"
+```
+
+Windows：
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File "$VL/install.ps1"
 ```
 
 会下载最新版、重新做图标、重启服务，学习记录不动。跑完把最后那段「装好了」的话照着告诉他。
@@ -53,12 +63,12 @@ bash "$VL/install.sh"
 - **点图标没反应、首页打不开**：运行 `node "$VL/serve.mjs"` 看它说什么；日志在 `~/.vibe-learning/server.log`。端口被占了，告诉他是哪个程序占的。
 - **页面上说「找不到 claude 命令」**：Claude Code 换了位置或者重装过，运行 `node "$VL/setup.mjs"` 重新做图标。
 - **页面上说「没有登录」**：让他在终端运行 `claude`，照提示登录。
-- **页面上说「连不上 Claude」**：先看终端里的 Claude Code 能不能用。他上网要开代理的话，让他打开代理；代理写在 `~/.zshrc` 里的，图标每次打开会自己读到，改过代理要重新点一下图标（服务已经开着的，先运行 `node "$VL/serve.mjs" stop`）。
+- **页面上说「连不上 Claude」**：先看终端里的 Claude Code 能不能用。他上网要开代理的话，让他打开代理。Mac 上代理写在 `~/.zshrc` 里的，图标每次打开会自己读到；Windows 和 Linux 上服务用的是打开它那一刻的环境变量。改过代理，先运行 `node "$VL/serve.mjs" stop`，再重新打开。
 - **用量到上限**：等额度恢复再问。
 
 ## 卸载
 
-先 `node "$VL/serve.mjs" stop`，再删掉「应用程序」里的 `Vibe Learning.app`、桌面上的「Vibe Learning」快捷方式和 `$VL` 这个文件夹。学习记录在 `~/.vibe-learning/`，要不要删问他。
+先 `node "$VL/serve.mjs" stop`，再删掉快捷方式和 `$VL` 这个文件夹。快捷方式在：Mac 是「应用程序」里的 `Vibe Learning.app` 和桌面上的「Vibe Learning」；Windows 是开始菜单和桌面上的 `Vibe Learning.lnk`（开始菜单的在 `%APPDATA%\Microsoft\Windows\Start Menu\Programs`）；Linux 是 `~/.local/share/applications/vibe-learning.desktop` 和桌面上的同名文件。学习记录在 `~/.vibe-learning/`，要不要删问他。
 
 ## 改它
 
