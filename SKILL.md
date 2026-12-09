@@ -49,7 +49,7 @@ bash "$VL/install.sh"
 Windows：
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File "$VL/install.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/dajethsu/vibe-learning/main/install.ps1 | iex"
 ```
 
 会下载最新版、重新做图标、重启服务，学习记录不动。跑完把最后那段「装好了」的话照着告诉他。

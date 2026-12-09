@@ -1,6 +1,10 @@
-﻿# Vibe Learning：在 Windows 上安装，或者更新到最新。
+# Vibe Learning：在 Windows 上安装，或者更新到最新。
 #
 #   irm https://raw.githubusercontent.com/dajethsu/vibe-learning/main/install.ps1 | iex
+#
+# 文件存成不带 BOM 的 UTF-8：irm 照网页给的 charset 解码，带 BOM 的话 iex 会把 BOM 当成命令报错。
+# 也因此 Windows PowerShell 5.1 不能用 -File 直接运行它（会按系统编码读，中文乱掉），本地测试用：
+#   Get-Content -Encoding UTF8 -Raw install.ps1 | iex
 #
 # 做的事（和 install.sh 一样）：
 #   1. 确认这台电脑上装了 Claude Code
